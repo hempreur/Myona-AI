@@ -1,0 +1,29 @@
+# Configuration Cloudflare Pages (frontend statique + Pages Functions = Workers)
+name = "myona"
+pages_build_output_dir = "dist"
+compatibility_date = "2026-11-01"
+compatibility_flags = ["nodejs_compat"]
+
+# Base D1 : créez-la avec `npx wrangler d1 create myona-db`
+# puis remplacez database_id par l'identifiant affiché.
+[[d1_databases]]
+binding = "DB"
+database_name = "myona-db"
+database_id = "REMPLACEZ-PAR-VOTRE-ID-D1"
+migrations_dir = "migrations"
+
+# Workers AI : utilisé uniquement en secours pour la reconnaissance vocale
+# (Whisper) sur les navigateurs sans reconnaissance vocale intégrée (Firefox).
+[ai]
+binding = "AI"
+
+[vars]
+# Fournisseur LLM par défaut : "openrouter" ou "custom" (API compatible OpenAI : Ollama, LM Studio...)
+LLM_PROVIDER = "openrouter"
+OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
+
+# SECRETS (jamais dans ce fichier, jamais dans le frontend) :
+#   npx wrangler pages secret put APP_PASSWORD        --project-name myona
+#   npx wrangler pages secret put OPENROUTER_API_KEY  --project-name myona
+#   (optionnel) CUSTOM_LLM_BASE_URL / CUSTOM_LLM_API_KEY
+# En local : fichier .dev.vars (ignoré par git), voir .dev.vars.example

@@ -1,0 +1,6 @@
+# Copiez ce fichier en .dev.vars pour le développement local (il est ignoré par git).
+APP_PASSWORD=choisissez-un-mot-de-passe-long
+OPENROUTER_API_KEY=sk-or-v1-...
+# Optionnel : un serveur compatible OpenAI (Ollama : http://localhost:11434/v1)
+# CUSTOM_LLM_BASE_URL=http://localhost:11434/v1
+# CUSTOM_LLM_API_KEY=ollama

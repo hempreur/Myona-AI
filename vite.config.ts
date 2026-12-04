@@ -1,0 +1,12 @@
+import { defineConfig } from 'vite';
+import react from '@vitejs/plugin-react';
+import tailwindcss from '@tailwindcss/vite';
+
+// En développement, l'API (Pages Functions) tourne via `npm run dev:api` sur le port 8788.
+export default defineConfig({
+  plugins: [react(), tailwindcss()],
+  server: {
+    proxy: { '/api': { target: 'http://localhost:8788', changeOrigin: false } },
+  },
+  build: { chunkSizeWarningLimit: 900 },
+});

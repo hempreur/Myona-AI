@@ -1,0 +1,9 @@
+node_modules/
+dist/
+.wrangler/
+.dev.vars
+*.local
+.DS_Store
+*.tsbuildinfo
+# Images privées (avatar) : ne jamais les publier dans le dépôt
+private/
