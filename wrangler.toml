@@ -1,29 +1,34 @@
-# Configuration Cloudflare Pages (frontend statique + Pages Functions = Workers)
-name = "myona"
-pages_build_output_dir = "dist"
+# Configuration Cloudflare Workers (API + fichiers statiques de l'interface)
+# Le nom doit correspondre au nom du projet dans le tableau de bord Cloudflare.
+name = "myona-ai"
+main = "server/worker.ts"
 compatibility_date = "2026-11-01"
 compatibility_flags = ["nodejs_compat"]
 
-# Base D1 : créez-la avec `npx wrangler d1 create myona-db`
-# puis remplacez database_id par l'identifiant affiché.
+[assets]
+directory = "dist"
+binding = "ASSETS"
+not_found_handling = "single-page-application"
+run_worker_first = ["/api/*"]
+
 [[d1_databases]]
 binding = "DB"
 database_name = "myona-db"
 database_id = "bfe21f4f-57fc-4a6e-8f38-64cee371f51c"
 migrations_dir = "migrations"
 
-# Workers AI : utilisé uniquement en secours pour la reconnaissance vocale
-# (Whisper) sur les navigateurs sans reconnaissance vocale intégrée (Firefox).
+# Workers AI : uniquement en secours pour la reconnaissance vocale (Whisper)
+# sur les navigateurs sans reconnaissance intégrée (Firefox).
 [ai]
 binding = "AI"
 
 [vars]
-# Fournisseur LLM par défaut : "openrouter" ou "custom" (API compatible OpenAI : Ollama, LM Studio...)
+# Fournisseur LLM : "openrouter" ou "custom" (API compatible OpenAI : Ollama, LM Studio...)
 LLM_PROVIDER = "openrouter"
 OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
 
 # SECRETS (jamais dans ce fichier, jamais dans le frontend) :
-#   npx wrangler pages secret put APP_PASSWORD        --project-name myona
-#   npx wrangler pages secret put OPENROUTER_API_KEY  --project-name myona
+#   tableau de bord : Workers & Pages > myona-ai > Settings > Variables and Secrets
+#   ou : npx wrangler secret put APP_PASSWORD / OPENROUTER_API_KEY
 #   (optionnel) CUSTOM_LLM_BASE_URL / CUSTOM_LLM_API_KEY
 # En local : fichier .dev.vars (ignoré par git), voir .dev.vars.example

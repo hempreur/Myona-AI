@@ -30,7 +30,7 @@ Aucun bouton décoratif : chaque élément de l'interface déclenche une action 
 | Service | Rôle | Quota gratuit | Si ça tombe |
 |---|---|---|---|
 | **OpenRouter** (modèles `:free`) | Conversation | **50 requêtes/jour** et **20/min** sans achat. 1 000/jour si vous achetez un jour au moins 10 $ de crédits (jamais fait automatiquement). Les requêtes échouées comptent. La liste des modèles gratuits change souvent : le mode « Automatique » en choisit 3 disponibles. | Fournisseur « personnalisé » : n'importe quelle API compatible OpenAI (Ollama sur votre PC, LM Studio…). |
-| **Cloudflare Pages + Functions** | Hébergement + API | 100 000 requêtes/jour (Workers Free) | — |
+| **Cloudflare Workers** (+ fichiers statiques) | Hébergement + API | 100 000 requêtes/jour (Workers Free) | — |
 | **Cloudflare D1** | Base de données | 5 Go, 5 M lignes lues/jour, 100 000 lignes écrites/jour | Export JSON à tout moment |
 | **Workers AI** (Whisper large v3 turbo) | Reconnaissance vocale de secours (Firefox) | 10 000 neurones/jour ≈ 200 min d'audio/jour | Utilisez Chrome/Edge/Safari (reconnaissance intégrée) |
 | **Web Speech API** du navigateur | Voix de Myona + reconnaissance | Gratuit, illimité | — |
@@ -61,32 +61,33 @@ npx wrangler login
 ```
 
 ### 1. Base de données
-```powershell
-npx wrangler d1 create myona-db
-```
-Copiez le `database_id` affiché dans `wrangler.toml`, puis :
-```powershell
-npm run db:migrate:remote
-```
+Tableau de bord Cloudflare › **Storage & Databases › D1** › Create `myona-db`, puis dans sa **Console**, exécutez le SQL de `migrations/0001_init.sql` (sans les lignes de commentaire `--`).
+Reportez le Database ID dans `wrangler.toml` (déjà fait pour ce dépôt).
+En ligne de commande : `npx wrangler d1 create myona-db` puis `npm run db:migrate:remote`.
 
-### 2. Projet Pages et secrets
-```powershell
-npx wrangler pages project create myona --production-branch main
-npx wrangler pages secret put APP_PASSWORD --project-name myona        # 10 caractères minimum
-npx wrangler pages secret put OPENROUTER_API_KEY --project-name myona  # https://openrouter.ai/keys
-```
-Aucune clé n'est jamais envoyée au navigateur.
+### 2. Déploiement (depuis le navigateur, sans rien installer)
+**Workers & Pages › Create › Import a repository** › `hempreur/Myona-AI` :
+- Project name : `myona-ai` (doit correspondre à `name` dans `wrangler.toml`)
+- Build command : `npm run build`
+- Deploy command : `npx wrangler deploy`
 
-### 3. Déploiement
-```powershell
-npm run deploy
-```
-Ouvrez l'adresse `https://myona.pages.dev` (ou celle affichée), connectez-vous et confirmez votre majorité : Myona est déjà là.
+En ligne de commande : `npm run deploy`.
+
+### 3. Secrets
+Projet `myona-ai` › **Settings › Variables and Secrets** › ajoutez en type *Secret* :
+- `APP_PASSWORD` (10 caractères minimum)
+- `OPENROUTER_API_KEY` (https://openrouter.ai/keys)
+
+Puis relancez un déploiement. Aucune clé n'est jamais envoyée au navigateur.
+
+### 4. Utilisation
+Ouvrez `https://myona-ai.<votre-sous-domaine>.workers.dev`, connectez-vous et confirmez votre majorité : Myona est déjà là.
+Sous Windows, dans **Edge** : menu **…** › Applications › **Installer Myona** pour l'avoir comme une application.
 
 > L'image de Myona est fournie dans `public/avatar/myona.webp` (version sans les panneaux d'interface de la maquette). Vous pouvez la remplacer dans **Réglages › Avatar** : une image importée est stockée dans votre base D1 et servie uniquement après connexion.
 
 ### Protection supplémentaire recommandée
-Cloudflare Zero Trust › Access (gratuit jusqu'à 50 utilisateurs) : ajoutez une application sur votre domaine Pages, autorisée uniquement pour votre adresse e-mail. Personne ne voit même la page de connexion.
+Cloudflare Zero Trust › Access (gratuit jusqu'à 50 utilisateurs) : ajoutez une application sur l'adresse de votre Worker, autorisée uniquement pour votre adresse e-mail. Personne ne voit même la page de connexion.
 
 ---
 
@@ -96,7 +97,7 @@ Cloudflare Zero Trust › Access (gratuit jusqu'à 50 utilisateurs) : ajoutez un
 copy .dev.vars.example .dev.vars   # renseignez APP_PASSWORD et OPENROUTER_API_KEY
 npm run db:migrate:local
 npm run build
-npm run dev:api        # API + interface sur http://localhost:8788
+npm run dev:api        # API + interface (Worker local) sur http://localhost:8788
 npm run dev            # (optionnel) interface avec rechargement à chaud sur http://localhost:5173
 npm test               # tests unitaires
 ```
@@ -113,7 +114,7 @@ La liaison Workers AI est toujours distante : `wrangler login` est nécessaire m
 ## Structure
 
 ```
-functions/api/[[route]].ts   point d'entrée Pages Functions (Workers)
+server/worker.ts             point d'entrée Cloudflare Workers (/api -> Hono, reste -> interface)
 server/                      API Hono : auth, chat SSE, mémoire, scénarios, avatar, STT, confidentialité
   llm/provider.ts            couche LLM interchangeable (API compatible OpenAI)
   persona.ts                 personnalité de Myona (prompt système) + analyse des réponses

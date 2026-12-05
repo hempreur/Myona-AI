@@ -9,7 +9,7 @@ Navigateur (React + TS + Tailwind + Three.js, PWA)
  └─ useConversation  texte / voix / mains libres / interruption
         │  cookie de session HttpOnly + en-tête X-Myona (anti-CSRF)
         ▼
-Cloudflare Pages Functions (Hono)  /api/*
+Cloudflare Worker (Hono) /api/*  +  fichiers statiques (dist)
  ├─ auth             mot de passe unique (secret), sessions hachées en D1, verrouillage
  ├─ chat             SSE : prompt système + souvenirs validés + scénario + historique -> LLM
  ├─ data             réglages, conversations, souvenirs, scénarios, avatar, export, effacement
