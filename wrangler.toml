@@ -4,6 +4,8 @@ name = "myona-ai"
 main = "server/worker.ts"
 compatibility_date = "2026-11-01"
 compatibility_flags = ["nodejs_compat"]
+# Conserve les variables ajoutées dans le tableau de bord lors des déploiements automatiques
+keep_vars = true
 
 [assets]
 directory = "dist"
