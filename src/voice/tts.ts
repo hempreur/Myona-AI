@@ -185,7 +185,7 @@ export class SpeechQueue {
       const res = await fetch(s.localUrl, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ model: s.localModel || undefined, input, voice: s.localVoice || undefined, response_format: 'wav', speed: s.rate }),
+        body: JSON.stringify({ model: s.localModel || undefined, input, voice: s.localVoice || undefined, response_format: 'wav', speed: s.rate, language: 'fr', language_id: 'fr' }),
       });
       if (!res.ok) throw new Error(`serveur vocal : HTTP ${res.status}`);
       const buf = await res.arrayBuffer();
