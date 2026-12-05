@@ -61,6 +61,10 @@ export class AvatarController {
   /** Position normalisée -1..1 du pointeur (ou inclinaison du téléphone). */
   setPointer(x: number, y: number) { this.pointer = [Math.max(-1, Math.min(1, x)), Math.max(-1, Math.min(1, y))]; }
   wink() { this.winkT = 0; }
+  private vocalKind: string | null = null;
+  private vocalT = 0;
+  /** Son non verbal joué par l'avatar (voix du navigateur) : souffle, paupières, bouche. */
+  vocal(kind: string) { this.vocalKind = kind; this.vocalT = 0; }
 
   private blinkCurve(t: number): number {
     // fermeture rapide (70 ms), ouverture plus lente (150 ms)
@@ -84,7 +88,7 @@ export class AvatarController {
     // respiration (plus rapide en parlant)
     const rate = this.cur.breathRate * (this.speaking ? 1.25 : 1);
     const breathPhase = t * ((2 * Math.PI) / 4.4) * rate;
-    const breath = (Math.sin(breathPhase) * 0.5 + 0.5) * (s.breathing / 100);
+    let breath = (Math.sin(breathPhase) * 0.5 + 0.5) * (s.breathing / 100);
 
     // clignements naturels à intervalles irréguliers, parfois doubles
     this.nextBlink -= dt;
@@ -107,7 +111,7 @@ export class AvatarController {
       wink = this.winkT < 0.12 ? this.winkT / 0.12 : this.winkT < 0.45 ? 1 : this.winkT < 0.65 ? 1 - (this.winkT - 0.45) / 0.2 : 0;
       if (this.winkT > 0.65) this.winkT = -1;
     }
-    const lids = Math.max(0, this.cur.lids);
+    let lids = Math.max(0, this.cur.lids);
 
     // regard : micro-saccades + suivi du pointeur + direction émotionnelle
     this.nextSaccade -= dt;
@@ -123,8 +127,24 @@ export class AvatarController {
     const kg = ease(18, dt);
     this.gaze = [lerp(this.gaze[0], gx, kg), lerp(this.gaze[1], gy, kg)];
 
+    // son non verbal en cours (soupir, rire, gémissement…)
+    let vMouth = 0, vLids = 0, vBreath = 0, vSmile = 0, vNod = 0;
+    if (this.vocalKind) {
+      this.vocalT += dt;
+      const d = 1.2;
+      const env = Math.sin(Math.min(1, this.vocalT / d) * Math.PI); // monte puis redescend
+      switch (this.vocalKind) {
+        case 'soupir': vMouth = 0.18 * env; vLids = 0.35 * env; vBreath = 0.8 * env; vNod = 0.004 * env; break;
+        case 'souffle': vMouth = 0.15 * env; vLids = 0.25 * env; vBreath = 0.6 * env; break;
+        case 'halètement': vMouth = (0.22 + 0.12 * Math.abs(Math.sin(this.vocalT * 14))) * env; vLids = 0.3 * env; vBreath = 0.5 * env * Math.abs(Math.sin(this.vocalT * 7)); break;
+        case 'gémissement': vMouth = 0.32 * env; vLids = 0.6 * env; vBreath = 0.6 * env; vNod = -0.004 * env; break;
+        case 'rire': case 'gloussement': vMouth = (0.2 + 0.25 * Math.abs(Math.sin(this.vocalT * 16))) * env; vSmile = 0.6 * env; vLids = 0.25 * env; vNod = 0.003 * Math.sin(this.vocalT * 16) * env; break;
+      }
+      if (this.vocalT > d) this.vocalKind = null;
+    }
+
     // bouche : lip-sync avec attaque rapide et relâchement plus doux
-    const raw = this.speaking ? Math.min(1, this.mouthSource() * (0.4 + (s.lipSyncGain / 100) * 1.2)) : 0;
+    const raw = Math.max(vMouth, this.speaking ? Math.min(1, this.mouthSource() * (0.4 + (s.lipSyncGain / 100) * 1.2)) : 0);
     this.mouth = lerp(this.mouth, raw, ease(raw > this.mouth ? 28 : 14, dt));
 
     // tête : bruit lent (somme de sinus) + suivi + hochements pendant la parole
@@ -139,7 +159,10 @@ export class AvatarController {
     ];
     const sway: [number, number] = [(-this.pointerSmooth[0] * 0.004 * follow + n2 * 0.0012) * motion, (-this.pointerSmooth[1] * 0.003 * follow) * motion];
 
-    const smile = this.cur.smile * (1 - this.mouth * 0.35);
+    breath = Math.min(1, breath + vBreath);
+    lids = Math.min(0.85, lids + vLids);
+    headOffset[1] += vNod * motion;
+    const smile = Math.min(1, this.cur.smile + vSmile) * (1 - this.mouth * 0.35);
     return {
       breath,
       headRot,

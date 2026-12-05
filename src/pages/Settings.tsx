@@ -93,17 +93,53 @@ function VoiceTab() {
   const v = settings.voice;
   const [voices, setVoices] = useState<SpeechSynthesisVoice[]>([]);
   const testQ = useRef<SpeechQueue | null>(null);
+  const [testErr, setTestErr] = useState<string | null>(null);
   useEffect(() => { waitForVoices().then(() => setVoices(frenchVoices().sort((a, b) => voiceScore(b) - voiceScore(a)))); }, []);
   const auto = ttsSupported ? pickVoice('') : null;
   const test = () => {
     testQ.current?.cancel();
+    setTestErr(null);
     testQ.current = new SpeechQueue(v);
-    testQ.current.enqueue(`Coucou${settings.personality.userName ? ' ' + settings.personality.userName : ''}… C'est moi, Myona. Tu aimes ma voix comme ça ?`);
+    testQ.current.onError = setTestErr;
+    testQ.current.enqueue(`Coucou${settings.personality.userName ? ' ' + settings.personality.userName : ''}… (soupir) C'est moi, Myona. (rire) Tu aimes ma voix comme ça ?`);
   };
   return (
     <div className="space-y-4">
+      <Panel className="p-4 space-y-3">
+        <Section title="Moteur vocal" desc="Les sons non verbaux (soupir, rire, gémissement…) sont joués par l'avatar avec la voix du navigateur, et produits par le modèle avec une voix locale.">
+          <div className="grid sm:grid-cols-2 gap-2">
+            <button onClick={() => update('voice', { engine: 'browser' })} className={`rounded-xl p-3 text-left border ${v.engine === 'browser' ? 'border-rose bg-rose/15' : 'border-white/10 bg-white/5'}`}>
+              <div className="text-sm font-medium">Voix du navigateur</div><div className="text-xs text-white/50">Gratuite, partout, sans installation.</div>
+            </button>
+            <button onClick={() => update('voice', { engine: 'local' })} className={`rounded-xl p-3 text-left border ${v.engine === 'local' ? 'border-rose bg-rose/15' : 'border-white/10 bg-white/5'}`}>
+              <div className="text-sm font-medium">Voix locale (votre PC)</div><div className="text-xs text-white/50">Serveur vocal sur votre carte graphique : voix réaliste, vrais soupirs et rires, lip-sync sur le son réel. Rien ne quitte votre PC.</div>
+            </button>
+          </div>
+          {v.engine === 'local' && (
+            <div className="space-y-2">
+              <label className="block"><span className="text-sm text-white/80">Adresse du serveur (format OpenAI /v1/audio/speech)</span>
+                <input className="input mt-1" value={v.localUrl} onChange={(e) => update('voice', { localUrl: e.target.value })} /></label>
+              <div className="grid sm:grid-cols-2 gap-2">
+                <label className="block"><span className="text-sm text-white/80">Voix (nom ou fichier de référence)</span>
+                  <input className="input mt-1" value={v.localVoice} placeholder="ex. myona.wav" onChange={(e) => update('voice', { localVoice: e.target.value })} /></label>
+                <label className="block"><span className="text-sm text-white/80">Modèle (optionnel)</span>
+                  <input className="input mt-1" value={v.localModel} onChange={(e) => update('voice', { localModel: e.target.value })} /></label>
+              </div>
+              <label className="block"><span className="text-sm text-white/80">Syntaxe des sons non verbaux du modèle</span>
+                <select className="input mt-1" value={v.localTagStyle} onChange={(e) => update('voice', { localTagStyle: e.target.value as typeof v.localTagStyle })}>
+                  <option value="bracket">[sigh] [laugh] — Chatterbox Turbo, Dia</option>
+                  <option value="fish">(sighing) (laughing) — Fish Speech / OpenAudio</option>
+                  <option value="angle">&lt;sigh&gt; &lt;laugh&gt; — Orpheus</option>
+                  <option value="none">Aucune (le modèle ne les gère pas)</option>
+                </select></label>
+              <button className="btn-ghost" onClick={test}><Icon name="play" className="w-4 h-4" />Tester la voix locale</button>
+              {testErr && <ErrorNote>{testErr}</ErrorNote>}
+            </div>
+          )}
+        </Section>
+      </Panel>
       <Panel className="p-4 space-y-4">
-        <Section title="Voix de Myona" desc="Synthèse vocale du navigateur : gratuite, sans serveur. La qualité dépend de l'appareil : sous Windows, Edge propose des voix « Natural » très réalistes (Denise, Vivienne, Eloise) ; sur iPhone, installez une voix « Améliorée » dans Réglages › Accessibilité › Contenu énoncé.">
+        <Section title="Voix du navigateur" desc="Synthèse vocale du navigateur : gratuite, sans serveur. La qualité dépend de l'appareil : sous Windows, Edge propose des voix « Natural » très réalistes (Denise, Vivienne, Eloise) ; sur iPhone, installez une voix « Améliorée » dans Réglages › Accessibilité › Contenu énoncé.">
           {!ttsSupported ? <ErrorNote>Ce navigateur ne propose pas de synthèse vocale.</ErrorNote> : (
             <>
               <select className="input" value={v.voiceURI} onChange={(e) => update('voice', { voiceURI: e.target.value })}>

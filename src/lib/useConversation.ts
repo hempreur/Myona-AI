@@ -48,6 +48,8 @@ export function useConversation() {
   useEffect(() => {
     const q = queue.current;
     avatar.renderer.current?.controller.setMouthSource(() => q.mouthLevel());
+    q.onVocal = (tag) => avatar.renderer.current?.controller.vocal(tag);
+    q.onError = (msg) => setError(msg);
     q.onStateChange = (speaking) => {
       avatar.renderer.current?.controller.setSpeaking(speaking);
       if (speaking) setStatus('speaking');

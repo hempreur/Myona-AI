@@ -69,3 +69,23 @@ describe('persona', () => {
     expect(p).toContain('adultes');
   });
 });
+
+import { segment, stripOnomatopoeia, toEngineTags } from '../src/voice/vocal';
+
+describe('sons non verbaux', () => {
+  it("n'épelle plus les onomatopées", () => {
+    expect(cleanForSpeech('Mmmh… Ahhh, viens là, hihi !')).toBe('viens là !');
+    expect(stripOnomatopoeia('Hmm, je réfléchis.')).toBe('je réfléchis.');
+    expect(cleanForSpeech('Ah bon ? Oh non.')).toBe('Ah bon ? Oh non.');
+  });
+  it('sépare les balises vocales du texte', () => {
+    expect(segment('Coucou (soupir) tu viens ? *gémit*')).toEqual([
+      { kind: 'text', text: 'Coucou ' }, { kind: 'vocal', tag: 'soupir' }, { kind: 'text', text: ' tu viens ? ' }, { kind: 'vocal', tag: 'gémissement' },
+    ]);
+  });
+  it('traduit les balises pour le moteur local', () => {
+    expect(toEngineTags('Oui (rire) bien sûr', 'bracket').replace(/\s+/g, ' ')).toBe('Oui [laugh] bien sûr');
+    expect(toEngineTags('(soupir) Enfin', 'fish').trim()).toBe('(sighing) Enfin');
+    expect(toEngineTags('(soupir) Enfin', 'none').trim()).toBe('Enfin');
+  });
+});

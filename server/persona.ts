@@ -39,6 +39,7 @@ export function buildSystemPrompt(s: AllSettings, memories: Memory[], scenario: 
     `- Français naturel et oral, phrases vivantes, longueur ${LENGTH[p.responseLength]}.`,
     "- Jamais de listes, de titres, de markdown ni de formules d'assistante (« Bien sûr ! », « En tant qu'IA »...). Varie tes tournures, évite les répétitions.",
     '- Tes réponses sont souvent lues à voix haute : écris comme tu parles. Gestes ou actions rares, courts, entre *astérisques*.',
+    "- Sons de voix (soupirs, rires, gémissements…) : n'écris JAMAIS d'onomatopées comme « mmmh », « ahhh », « hihi », « haha ». Utilise uniquement ces balises, placées là où le son se produit : (soupir) (rire) (gloussement) (halètement) (gémissement) (souffle).",
     `- Commence CHAQUE réponse par ton émotion du moment entre crochets, parmi : ${EMOTIONS.map((e) => `[${e}]`).join(' ')}. Exemple : « [taquine] Tiens, te revoilà... ».`,
     '',
     "L'UTILISATEUR",

@@ -20,7 +20,11 @@ export interface PersonalitySettings {
 }
 
 export interface VoiceSettings {
-  engine: 'browser';           // seul moteur gratuit réellement fonctionnel en français (voir docs)
+  engine: 'browser' | 'local'; // navigateur, ou serveur vocal sur votre PC (format OpenAI /v1/audio/speech)
+  localUrl: string;            // ex. http://127.0.0.1:8004/v1/audio/speech
+  localModel: string;
+  localVoice: string;
+  localTagStyle: 'none' | 'fish' | 'bracket' | 'angle'; // syntaxe des sons non verbaux du modèle
   voiceURI: string;            // voix du navigateur choisie ('' = auto)
   rate: number;                // 0.6 - 1.4
   pitch: number;               // 0.6 - 1.4
@@ -119,6 +123,10 @@ export const DEFAULT_SETTINGS: AllSettings = {
   },
   voice: {
     engine: 'browser',
+    localUrl: 'http://127.0.0.1:8004/v1/audio/speech',
+    localModel: '',
+    localVoice: '',
+    localTagStyle: 'bracket',
     voiceURI: '',
     rate: 1.0,
     pitch: 1.05,

@@ -1,9 +1,13 @@
-// Synthèse vocale via l'API Web Speech du navigateur (gratuite, locale ou fournie par le système).
+// Synthèse vocale, deux moteurs :
+//  - « browser » : API Web Speech (gratuite). Lip-sync piloté par le texte (événements « boundary »
+//    ou estimation temporelle). Les sons non verbaux sont joués par l'avatar, jamais épelés.
+//  - « local »   : serveur vocal sur le PC de l'utilisateur, au format OpenAI /v1/audio/speech
+//    (Chatterbox, Kokoro, Orpheus…). Vrai audio -> lip-sync sur l'amplitude réelle du son,
+//    et sons non verbaux produits par le modèle.
 // Les réponses sont découpées en phrases et lues au fil du streaming.
-// Le lip-sync est piloté par le texte : position dans la phrase (événements « boundary »
-// quand le navigateur les fournit, sinon estimation temporelle) -> ouverture de bouche.
 
 import type { VoiceSettings } from '../../shared/types';
+import { segment, stripOnomatopoeia, toEngineTags, VOCAL_DURATION, VOCAL_RE, type Segment, type VocalTag } from './vocal';
 
 export const ttsSupported = typeof window !== 'undefined' && 'speechSynthesis' in window;
 
@@ -44,17 +48,23 @@ export function pickVoice(uri: string): SpeechSynthesisVoice | null {
   return [...all].sort((a, b) => voiceScore(b) - voiceScore(a))[0] ?? null;
 }
 
-/** Nettoie le texte pour la lecture : retire gestes *...*, balises, emojis, markdown. */
-export function cleanForSpeech(text: string): string {
+/** Retire balises techniques, emojis et markdown (garde les balises vocales). */
+function stripTechnical(text: string): string {
   return text
     .replace(/\[\[[^\]]*\]\]?/g, '')
     .replace(/^\s*\[[^\]]{1,20}\]\s*/, '')
-    .replace(/\*[^*]{0,200}\*/g, ' ')
     .replace(/[_#>`~]/g, '')
     .replace(/\p{Extended_Pictographic}/gu, '')
     .replace(/\s+/g, ' ')
     .trim();
 }
+
+/** Texte réellement prononçable : sans gestes *...*, balises vocales ni onomatopées. */
+export function cleanForSpeech(text: string): string {
+  return stripOnomatopoeia(stripTechnical(text).replace(VOCAL_RE, ' ').replace(/\*[^*]{0,200}\*/g, ' ')).replace(/\s+/g, ' ').trim();
+}
+
+const speakable = (s: string) => cleanForSpeech(s).length > 0 || new RegExp(VOCAL_RE.source, 'i').test(s);
 
 function mouthForChar(ch: string): number {
   const c = ch.toLowerCase();
@@ -66,32 +76,51 @@ function mouthForChar(ch: string): number {
   if ('mbp'.includes(c)) return 0.02;
   if ('fv'.includes(c)) return 0.15;
   if (/[a-zç]/.test(c)) return 0.28;
-  if (/[,;:]/.test(c)) return 0.0;
-  if (/[.!?…]/.test(c)) return 0.0;
-  return 0.08;
+  return 0.04;
 }
 
-interface Item { text: string; resolve: () => void }
+type Item = { seg: Segment; resolve: () => void; audio?: Promise<AudioBuffer | null> };
 
 /** File de phrases lues l'une après l'autre, interruptible à tout moment. */
 export class SpeechQueue {
   private queue: Item[] = [];
-  private current: { text: string; start: number; cursor: number; cursorTime: number; boundaries: boolean; cps: number } | null = null;
   private settings: VoiceSettings;
   private keepAlive = 0;
+  private busy = false;
+  private gen = 0; // incrémenté à chaque annulation
+  // lip-sync « texte » (navigateur)
+  private textCur: { text: string; cursor: number; cursorTime: number; cps: number } | null = null;
+  // lip-sync « audio » (serveur local)
+  private ctx: AudioContext | null = null;
+  private analyser: AnalyserNode | null = null;
+  private source: AudioBufferSourceNode | null = null;
+  private data = new Float32Array(512);
+  private vocalTimer = 0;
   speaking = false;
+  lastError: string | null = null;
   onStateChange: (speaking: boolean) => void = () => {};
+  onVocal: (tag: VocalTag) => void = () => {};
+  onError: (msg: string) => void = () => {};
 
   constructor(settings: VoiceSettings) { this.settings = settings; }
   setSettings(s: VoiceSettings) { this.settings = s; }
 
+  private get local() { return this.settings.engine === 'local' && !!this.settings.localUrl; }
+
   enqueue(text: string): Promise<void> {
-    const clean = cleanForSpeech(text);
-    if (!clean || !ttsSupported) return Promise.resolve();
-    return new Promise((resolve) => {
-      this.queue.push({ text: clean, resolve });
-      if (!this.current) this.next();
-    });
+    const t = stripTechnical(text);
+    if (!t) return Promise.resolve();
+    const segs = this.local
+      ? [{ kind: 'text', text: t } as Segment] // le modèle local gère lui-même les sons
+      : segment(t).filter((s) => s.kind === 'vocal' || cleanForSpeech(s.text));
+    if (!segs.length || (!this.local && !ttsSupported)) return Promise.resolve();
+    const all = segs.map((seg) => new Promise<void>((resolve) => {
+      const item: Item = { seg, resolve };
+      if (this.local && seg.kind === 'text') item.audio = this.fetchAudio(seg.text, this.gen); // pré-chargement
+      this.queue.push(item);
+    }));
+    if (!this.busy) this.next();
+    return Promise.all(all).then(() => {});
   }
 
   private setSpeaking(v: boolean) {
@@ -100,31 +129,101 @@ export class SpeechQueue {
 
   private next() {
     const item = this.queue.shift();
-    if (!item) { this.current = null; this.setSpeaking(false); clearInterval(this.keepAlive); return; }
-    const u = new SpeechSynthesisUtterance(item.text);
+    if (!item) { this.busy = false; this.textCur = null; this.setSpeaking(false); clearInterval(this.keepAlive); return; }
+    this.busy = true;
+    this.setSpeaking(true);
+    const gen = this.gen;
+    const done = () => { item.resolve(); if (gen === this.gen) this.next(); };
+    if (item.seg.kind === 'vocal') {
+      this.onVocal(item.seg.tag);
+      this.vocalTimer = window.setTimeout(done, VOCAL_DURATION[item.seg.tag] / Math.max(0.6, this.settings.rate));
+      return;
+    }
+    if (this.local) this.playLocal(item, done, gen);
+    else this.speakBrowser(item.seg.text, done);
+  }
+
+  /* ---------- moteur navigateur ---------- */
+  private speakBrowser(text: string, done: () => void) {
+    const clean = cleanForSpeech(text);
+    if (!clean) return done();
+    const u = new SpeechSynthesisUtterance(clean);
     const v = pickVoice(this.settings.voiceURI);
     if (v) { u.voice = v; u.lang = v.lang; } else u.lang = 'fr-FR';
     u.rate = this.settings.rate;
     u.pitch = this.settings.pitch;
-    const cps = 14 * this.settings.rate; // caractères par seconde estimés
-    const cur = { text: item.text, start: performance.now(), cursor: 0, cursorTime: performance.now(), boundaries: false, cps };
-    this.current = cur;
-    u.onstart = () => { cur.start = cur.cursorTime = performance.now(); this.setSpeaking(true); };
-    u.onboundary = (e) => { cur.boundaries = true; cur.cursor = e.charIndex; cur.cursorTime = performance.now(); };
-    const finish = () => { item.resolve(); if (this.current === cur) this.next(); };
-    u.onend = finish;
-    u.onerror = finish;
-    this.setSpeaking(true);
+    const cur = { text: clean, cursor: 0, cursorTime: performance.now(), cps: 14 * this.settings.rate };
+    this.textCur = cur;
+    u.onstart = () => { cur.cursorTime = performance.now(); };
+    u.onboundary = (e) => { cur.cursor = e.charIndex; cur.cursorTime = performance.now(); };
+    u.onend = () => { this.textCur = null; done(); };
+    u.onerror = () => { this.textCur = null; done(); };
     speechSynthesis.speak(u);
     // Contournement Chrome : la synthèse peut se figer sur les longues sessions.
     clearInterval(this.keepAlive);
     this.keepAlive = window.setInterval(() => { if (speechSynthesis.speaking && !speechSynthesis.paused) { speechSynthesis.pause(); speechSynthesis.resume(); } }, 10000);
   }
 
+  /* ---------- moteur local ---------- */
+  private ensureCtx() {
+    if (!this.ctx) {
+      this.ctx = new AudioContext();
+      this.analyser = this.ctx.createAnalyser();
+      this.analyser.fftSize = 1024;
+      this.data = new Float32Array(this.analyser.fftSize);
+      this.analyser.connect(this.ctx.destination);
+    }
+    if (this.ctx.state === 'suspended') this.ctx.resume().catch(() => {});
+    return this.ctx;
+  }
+
+  private async fetchAudio(text: string, gen: number): Promise<AudioBuffer | null> {
+    const s = this.settings;
+    const input = toEngineTags(stripOnomatopoeia(text.replace(/\*[^*]{0,200}\*/g, ' ')), s.localTagStyle).replace(/\s+/g, ' ').trim();
+    if (!input) return null;
+    try {
+      const res = await fetch(s.localUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ model: s.localModel || undefined, input, voice: s.localVoice || undefined, response_format: 'wav', speed: s.rate }),
+      });
+      if (!res.ok) throw new Error(`serveur vocal : HTTP ${res.status}`);
+      const buf = await res.arrayBuffer();
+      if (gen !== this.gen) return null;
+      return await this.ensureCtx().decodeAudioData(buf);
+    } catch (e) {
+      if (gen === this.gen) {
+        this.lastError = `Voix locale injoignable (${(e as Error).message}). Vérifiez que le serveur vocal tourne sur ${s.localUrl}.`;
+        this.onError(this.lastError);
+      }
+      return null;
+    }
+  }
+
+  private async playLocal(item: Item, done: () => void, gen: number) {
+    const buffer = await item.audio;
+    if (gen !== this.gen) return;
+    if (!buffer) return done();
+    const ctx = this.ensureCtx();
+    const src = ctx.createBufferSource();
+    src.buffer = buffer;
+    src.connect(this.analyser!);
+    this.source = src;
+    src.onended = () => { if (this.source === src) this.source = null; done(); };
+    src.start();
+  }
+
   /** Ouverture de bouche instantanée (0..1) pour le lip-sync. */
   mouthLevel(): number {
-    const c = this.current;
-    if (!c || !this.speaking) return 0;
+    if (!this.speaking) return 0;
+    if (this.source && this.analyser) {
+      this.analyser.getFloatTimeDomainData(this.data);
+      let sum = 0;
+      for (const v of this.data) sum += v * v;
+      return Math.min(1, Math.sqrt(sum / this.data.length) * 6);
+    }
+    const c = this.textCur;
+    if (!c) return 0;
     const t = performance.now();
     const pos = c.cursor + ((t - c.cursorTime) / 1000) * c.cps;
     const i = Math.floor(pos);
@@ -132,16 +231,19 @@ export class SpeechQueue {
     const frac = pos - i;
     const a = mouthForChar(c.text[i] ?? ' ');
     const b = mouthForChar(c.text[i + 1] ?? ' ');
-    const jitter = 0.9 + Math.sin(t / 37) * 0.1;
-    return (a + (b - a) * frac) * jitter;
+    return (a + (b - a) * frac) * (0.9 + Math.sin(t / 37) * 0.1);
   }
 
   cancel() {
+    this.gen++;
     const pending = this.queue.splice(0);
     pending.forEach((p) => p.resolve());
-    this.current = null;
+    clearTimeout(this.vocalTimer);
     clearInterval(this.keepAlive);
+    this.textCur = null;
+    if (this.source) { try { this.source.stop(); } catch { /* déjà arrêté */ } this.source = null; }
     if (ttsSupported) speechSynthesis.cancel();
+    this.busy = false;
     this.setSpeaking(false);
   }
 }
@@ -167,11 +269,11 @@ export class SentenceSplitter {
       last = re.lastIndex;
     }
     this.buf = this.buf.slice(last);
-    return out.filter((s) => cleanForSpeech(s).length > 0);
+    return out.filter(speakable);
   }
   flush(): string[] {
     const rest = this.buf.replace(/\[\[[\s\S]*$/, '').trim();
     this.buf = '';
-    return rest && cleanForSpeech(rest) ? [rest] : [];
+    return rest && speakable(rest) ? [rest] : [];
   }
 }

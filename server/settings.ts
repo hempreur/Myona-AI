@@ -76,7 +76,11 @@ export function sanitize<K extends SettingsKey>(key: K, v: any): AllSettings[K] 
     case 'voice': {
       const d = D.voice;
       r = {
-        engine: 'browser',
+        engine: v.engine === 'local' ? 'local' : 'browser',
+        localUrl: /^https?:\/\/[^\s]{3,300}$/.test(String(v.localUrl ?? '')) ? String(v.localUrl) : d.localUrl,
+        localModel: str(v.localModel, 120, d.localModel),
+        localVoice: str(v.localVoice, 200, d.localVoice),
+        localTagStyle: ['none', 'fish', 'bracket', 'angle'].includes(v.localTagStyle) ? v.localTagStyle : d.localTagStyle,
         voiceURI: str(v.voiceURI, 300, d.voiceURI),
         rate: clamp(v.rate, 0.6, 1.4, d.rate),
         pitch: clamp(v.pitch, 0.6, 1.4, d.pitch),
