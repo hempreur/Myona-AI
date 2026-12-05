@@ -3,7 +3,7 @@
 
 import type { Env } from '../env';
 import type { ModelSettings } from '../../shared/types';
-import { pickFreeModels } from './models';
+import { isReasoningModel, pickFreeModels } from './models';
 
 export interface ChatMessage { role: 'system' | 'user' | 'assistant'; content: string }
 
@@ -70,6 +70,14 @@ export async function* streamChat(env: Env, opts: StreamOptions): AsyncGenerator
     max_tokens: settings.maxTokens,
   };
   if (cfg.isOpenRouter) {
+    // Les modèles qui réfléchissent partagent la limite de jetons entre réflexion et réponse :
+    // réflexion minimale, masquée, et marge supplémentaire pour que la réponse ne soit jamais vide.
+    const chain = [model, ...fallbacks];
+    const reasons = await Promise.all(chain.map((m) => isReasoningModel(env, m)));
+    if (reasons.some(Boolean)) {
+      body.reasoning = { effort: 'low', exclude: true };
+      body.max_tokens = settings.maxTokens + 2500;
+    }
     const list = [model, ...fallbacks.filter((m) => m && m !== model)].slice(0, 3);
     if (list.length > 1) body.models = list; // routage de secours documenté par OpenRouter
     body.provider = { data_collection: opts.allowTraining ? 'allow' : 'deny' };
@@ -94,6 +102,9 @@ export async function* streamChat(env: Env, opts: StreamOptions): AsyncGenerator
 
   const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
   let buf = '';
+  let produced = false;
+  let finish: string | null = null;
+  let usedModel = model;
   for (;;) {
     const { value, done } = await reader.read();
     if (done) break;
@@ -104,12 +115,21 @@ export async function* streamChat(env: Env, opts: StreamOptions): AsyncGenerator
       buf = buf.slice(nl + 1);
       if (!line.startsWith('data:')) continue; // commentaires SSE (« : OPENROUTER PROCESSING »)
       const data = line.slice(5).trim();
-      if (data === '[DONE]') return;
+      if (data === '[DONE]') break;
       let j: any;
       try { j = JSON.parse(data); } catch { continue; }
       if (j.error) throw new LLMError(explain(j.error.code ?? 502, JSON.stringify(j), cfg, opts.allowTraining));
+      if (j.model) usedModel = j.model;
+      finish = j.choices?.[0]?.finish_reason ?? finish;
       const delta = j.choices?.[0]?.delta?.content;
-      if (typeof delta === 'string' && delta) yield delta;
+      if (typeof delta === 'string' && delta) { produced = true; yield delta; }
     }
+  }
+  if (!produced) {
+    throw new LLMError(
+      finish === 'length'
+        ? `Le modèle ${usedModel} a épuisé sa limite de jetons sans répondre. Augmentez « Longueur maximale » (Réglages › Modèle IA) ou choisissez un autre modèle.`
+        : `Le modèle ${usedModel} a renvoyé une réponse vide${finish ? ` (${finish})` : ''}. Réessayez ou choisissez un autre modèle dans Réglages › Modèle IA.`,
+    );
   }
 }
