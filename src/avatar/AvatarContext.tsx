@@ -35,7 +35,9 @@ export function AvatarProvider({ children }: { children: ReactNode }) {
     if (!r) return;
     setStatus('loading');
     try {
-      const res = await api.raw(`/api/avatar?t=${Date.now()}`);
+      // image importée (privée, en base) sinon image par défaut fournie avec l'application
+      let res = await api.raw(`/api/avatar?t=${Date.now()}`);
+      if (!res.ok) res = await fetch('/avatar/myona.webp');
       const blob = res.ok ? await res.blob() : null;
       if (renderer.current !== r) return; // rendu remplacé entre-temps
       if (!blob || !blob.size) { setStatus('missing'); return; }

@@ -81,9 +81,9 @@ Aucune clé n'est jamais envoyée au navigateur.
 ```powershell
 npm run deploy
 ```
-Ouvrez l'adresse `https://myona.pages.dev` (ou celle affichée), connectez-vous, confirmez votre majorité, puis **Réglages › Avatar › Importer l'image**.
+Ouvrez l'adresse `https://myona.pages.dev` (ou celle affichée), connectez-vous et confirmez votre majorité : Myona est déjà là.
 
-> L'image de Myona n'est **pas** dans le dépôt GitHub (il est public). Elle est stockée dans votre base D1 et servie uniquement après connexion.
+> L'image de Myona est fournie dans `public/avatar/myona.webp` (version sans les panneaux d'interface de la maquette). Vous pouvez la remplacer dans **Réglages › Avatar** : une image importée est stockée dans votre base D1 et servie uniquement après connexion.
 
 ### Protection supplémentaire recommandée
 Cloudflare Zero Trust › Access (gratuit jusqu'à 50 utilisateurs) : ajoutez une application sur votre domaine Pages, autorisée uniquement pour votre adresse e-mail. Personne ne voit même la page de connexion.

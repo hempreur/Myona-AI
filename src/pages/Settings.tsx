@@ -167,7 +167,7 @@ function AvatarTab() {
   useEffect(() => {
     if (!calib) return;
     let url: string | null = null;
-    api.raw('/api/avatar').then(async (r) => { if (r.ok) { url = URL.createObjectURL(await r.blob()); setPreview(url); } });
+    api.raw('/api/avatar').then((r) => (r.ok ? r : fetch('/avatar/myona.webp'))).then(async (r) => { if (r.ok) { url = URL.createObjectURL(await r.blob()); setPreview(url); } });
     return () => { if (url) URL.revokeObjectURL(url); };
   }, [calib, status]);
 
@@ -185,7 +185,7 @@ function AvatarTab() {
     } catch (e) { setMsg((e as Error).message); } finally { setBusy(false); }
   };
   const removeImg = async () => {
-    if (!confirm("Supprimer l'image de l'avatar ?")) return;
+    if (!confirm("Supprimer votre image et revenir à l'image de Myona ?")) return;
     await api.del('/api/avatar');
     update('avatar', { hasCustomImage: false });
     await refreshImage();
@@ -203,13 +203,13 @@ function AvatarTab() {
   return (
     <div className="space-y-4">
       <Panel className="p-4 space-y-3">
-        <Section title="Image de Myona" desc="Stockée dans votre base D1 privée, jamais dans le code ni sur un serveur public. WebP/PNG/JPEG, compressée automatiquement.">
+        <Section title="Image de Myona" desc="L'image de Myona est fournie avec l'application. Vous pouvez la remplacer : votre image sera stockée dans votre base D1 et servie uniquement après connexion. WebP/PNG/JPEG, compressée automatiquement.">
           <div className="flex flex-wrap gap-2">
             <label className={`btn-primary cursor-pointer ${busy ? 'opacity-50 pointer-events-none' : ''}`}>
               <Icon name="image" className="w-4 h-4" />{busy ? 'Envoi…' : status === 'missing' ? 'Importer l’image' : 'Remplacer l’image'}
               <input type="file" accept="image/png,image/jpeg,image/webp" className="hidden" onChange={(e) => upload(e.target.files?.[0])} />
             </label>
-            {status !== 'missing' && <button className="btn-danger" onClick={removeImg}>Supprimer</button>}
+            {a.hasCustomImage && <button className="btn-danger" onClick={removeImg}>Revenir à l'image de Myona</button>}
             <button className="btn-ghost" onClick={() => setCalib((x) => !x)} disabled={status === 'missing'}>{calib ? 'Fermer le calibrage' : 'Calibrer le visage'}</button>
           </div>
           {msg && <p className="text-sm text-lilac">{msg}</p>}
