@@ -9,7 +9,7 @@ compatibility_flags = ["nodejs_compat"]
 [[d1_databases]]
 binding = "DB"
 database_name = "myona-db"
-database_id = "REMPLACEZ-PAR-VOTRE-ID-D1"
+database_id = "bfe21f4f-57fc-4a6e-8f38-64cee371f51c"
 migrations_dir = "migrations"
 
 # Workers AI : utilisé uniquement en secours pour la reconnaissance vocale
