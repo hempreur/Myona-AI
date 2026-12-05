@@ -8,6 +8,7 @@
 
 import type { VoiceSettings } from '../../shared/types';
 import { segment, stripOnomatopoeia, toEngineTags, VOCAL_DURATION, VOCAL_RE, type Segment, type VocalTag } from './vocal';
+import { playVocal } from './sounds';
 
 export const ttsSupported = typeof window !== 'undefined' && 'speechSynthesis' in window;
 
@@ -102,7 +103,15 @@ export class SpeechQueue {
   onVocal: (tag: VocalTag) => void = () => {};
   onError: (msg: string) => void = () => {};
 
-  constructor(settings: VoiceSettings) { this.settings = settings; }
+  private vocalPlaying = false;
+
+  constructor(settings: VoiceSettings) {
+    this.settings = settings;
+    // Le navigateur n'autorise le son qu'après une interaction : on « déverrouille » l'audio au premier geste.
+    const unlock = () => { this.ensureCtx(); };
+    window.addEventListener('pointerdown', unlock, { passive: true });
+    window.addEventListener('keydown', unlock);
+  }
   setSettings(s: VoiceSettings) { this.settings = s; }
 
   private get local() { return this.settings.engine === 'local' && !!this.settings.localUrl; }
@@ -136,7 +145,20 @@ export class SpeechQueue {
     const done = () => { item.resolve(); if (gen === this.gen) this.next(); };
     if (item.seg.kind === 'vocal') {
       this.onVocal(item.seg.tag);
-      this.vocalTimer = window.setTimeout(done, VOCAL_DURATION[item.seg.tag] / Math.max(0.6, this.settings.rate));
+      const vol = (this.settings.vocalVolume ?? 80) / 100;
+      if (vol > 0) {
+        // vrai son (extrait importé ou synthèse), la bouche suit l'amplitude
+        const ctx = this.ensureCtx();
+        this.vocalPlaying = true;
+        const safety = window.setTimeout(() => { this.vocalPlaying = false; done(); }, 8000);
+        playVocal(ctx, this.analyser!, item.seg.tag, vol).catch(() => {}).finally(() => {
+          clearTimeout(safety);
+          this.vocalPlaying = false;
+          if (gen === this.gen) done();
+        });
+      } else {
+        this.vocalTimer = window.setTimeout(done, VOCAL_DURATION[item.seg.tag] / Math.max(0.6, this.settings.rate));
+      }
       return;
     }
     if (this.local) this.playLocal(item, done, gen);
@@ -216,7 +238,7 @@ export class SpeechQueue {
   /** Ouverture de bouche instantanée (0..1) pour le lip-sync. */
   mouthLevel(): number {
     if (!this.speaking) return 0;
-    if (this.source && this.analyser) {
+    if ((this.source || this.vocalPlaying) && this.analyser) {
       this.analyser.getFloatTimeDomainData(this.data);
       let sum = 0;
       for (const v of this.data) sum += v * v;
@@ -241,6 +263,8 @@ export class SpeechQueue {
     clearTimeout(this.vocalTimer);
     clearInterval(this.keepAlive);
     this.textCur = null;
+    this.vocalPlaying = false;
+    if (this.ctx) { this.ctx.close().catch(() => {}); this.ctx = null; this.analyser = null; } // coupe aussi les sons en cours
     if (this.source) { try { this.source.stop(); } catch { /* déjà arrêté */ } this.source = null; }
     if (ttsSupported) speechSynthesis.cancel();
     this.busy = false;

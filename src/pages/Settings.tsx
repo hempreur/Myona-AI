@@ -5,6 +5,8 @@ import { useAvatar } from '../avatar/AvatarContext';
 import { ErrorNote, Icon, PageShell, Panel, Section, Slider, Toggle } from '../components/ui';
 import { frenchVoices, pickVoice, SpeechQueue, ttsSupported, voiceScore, waitForVoices } from '../voice/tts';
 import { nativeSttSupported, recorderSupported } from '../voice/stt';
+import { loadClipList, playVocal, type SoundClip } from '../voice/sounds';
+import { VOCAL_TAGS, type VocalTag } from '../voice/vocal';
 import { DEFAULT_SETTINGS, MYONA_LANDMARKS, type IntimacyLevel, type Landmarks } from '../../shared/types';
 
 const TABS = [
@@ -154,6 +156,7 @@ function VoiceTab() {
           )}
         </Section>
       </Panel>
+      <SoundsPanel />
       <Panel className="p-4 space-y-2">
         <Section title="Conversation vocale" desc={`Reconnaissance : ${nativeSttSupported ? "intégrée au navigateur (Chrome et Edge envoient l'audio aux serveurs de Google ou Microsoft pour la transcription ; Safari peut le faire sur l'appareil)" : recorderSupported ? 'Whisper (Workers AI, quota gratuit Cloudflare)' : 'indisponible sur ce navigateur'}.`}>
           <Toggle label="Lire automatiquement les réponses" checked={v.autoSpeak} onChange={(x) => update('voice', { autoSpeak: x })} />
@@ -432,5 +435,70 @@ function ModelTab() {
         </Section>
       </Panel>
     </div>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+const TAG_LABEL: Record<VocalTag, string> = {
+  soupir: 'Soupir', rire: 'Rire', gloussement: 'Petit rire', halètement: 'Halètement', gémissement: 'Gémissement', souffle: 'Souffle',
+};
+
+function SoundsPanel() {
+  const { settings, update } = useSettings();
+  const v = settings.voice;
+  const [clips, setClips] = useState<SoundClip[]>([]);
+  const [err, setErr] = useState<string | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  const ctxRef = useRef<AudioContext | null>(null);
+  const reload = () => loadClipList(true).then(setClips);
+  useEffect(() => { reload(); }, []);
+
+  const play = async (tag: VocalTag) => {
+    ctxRef.current ??= new AudioContext();
+    await ctxRef.current.resume();
+    await playVocal(ctxRef.current, ctxRef.current.destination, tag, Math.max(0.1, v.vocalVolume / 100));
+  };
+  const upload = async (tag: VocalTag, f?: File) => {
+    if (!f) return;
+    setErr(null); setBusy(tag);
+    try {
+      const type = f.type || (f.name.endsWith('.mp3') ? 'audio/mpeg' : f.name.endsWith('.wav') ? 'audio/wav' : '');
+      const r = await api.raw(`/api/sounds?tag=${encodeURIComponent(tag)}&name=${encodeURIComponent(f.name)}`, { method: 'POST', body: f, headers: { 'Content-Type': type } });
+      if (!r.ok) throw new Error((await r.json()).error);
+      await reload();
+    } catch (e) { setErr((e as Error).message); } finally { setBusy(null); }
+  };
+  const remove = async (id: string) => { await api.del(`/api/sounds/${id}`); reload(); };
+
+  return (
+    <Panel className="p-4 space-y-3">
+      <Section title="Sons de Myona" desc="Les voix du navigateur ne savent pas gémir ni soupirer. Quand Myona écrit (soupir), (gémissement), (rire)…, l'application joue un vrai son entre deux phrases et la bouche suit. Sans extrait importé, un son est synthétisé (souffles crédibles, gémissement et rire plus artificiels). Pour un rendu réaliste, importez vos propres extraits audio (1 à 3 s, 5 maximum par son, tirés au hasard).">
+        <Slider label="Volume des sons" value={v.vocalVolume} format={(x) => (x === 0 ? 'muets' : `${x} %`)} onChange={(x) => update('voice', { vocalVolume: x })} />
+        {err && <ErrorNote>{err}</ErrorNote>}
+        <div className="space-y-2">
+          {VOCAL_TAGS.map((tag) => {
+            const mine = clips.filter((c) => c.tag === tag);
+            return (
+              <div key={tag} className="rounded-xl bg-white/5 px-3 py-2">
+                <div className="flex items-center gap-2">
+                  <span className="text-sm flex-1">{TAG_LABEL[tag]} <span className="text-xs text-white/40">{mine.length ? `${mine.length} extrait(s)` : 'son synthétisé'}</span></span>
+                  <button className="btn-ghost !py-1 !px-2 text-xs" onClick={() => play(tag)}><Icon name="play" className="w-3.5 h-3.5" />Écouter</button>
+                  <label className={`btn-ghost !py-1 !px-2 text-xs cursor-pointer ${busy === tag ? 'opacity-50 pointer-events-none' : ''}`}>
+                    <Icon name="plus" className="w-3.5 h-3.5" />{busy === tag ? 'Envoi…' : 'Importer'}
+                    <input type="file" accept="audio/*" className="hidden" onChange={(e) => { upload(tag, e.target.files?.[0]); e.target.value = ''; }} />
+                  </label>
+                </div>
+                {mine.map((c) => (
+                  <div key={c.id} className="flex items-center gap-2 mt-1 text-xs text-white/60">
+                    <span className="flex-1 truncate">{c.name} · {Math.round(c.size / 1024)} Ko</span>
+                    <button className="text-red-300 hover:text-red-200" onClick={() => remove(c.id)} title="Supprimer"><Icon name="trash" className="w-3.5 h-3.5" /></button>
+                  </div>
+                ))}
+              </div>
+            );
+          })}
+        </div>
+      </Section>
+    </Panel>
   );
 }

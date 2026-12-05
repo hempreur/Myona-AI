@@ -81,6 +81,7 @@ export function sanitize<K extends SettingsKey>(key: K, v: any): AllSettings[K] 
         localModel: str(v.localModel, 120, d.localModel),
         localVoice: str(v.localVoice, 200, d.localVoice),
         localTagStyle: ['none', 'fish', 'bracket', 'angle'].includes(v.localTagStyle) ? v.localTagStyle : d.localTagStyle,
+        vocalVolume: clamp(v.vocalVolume, 0, 100, d.vocalVolume),
         voiceURI: str(v.voiceURI, 300, d.voiceURI),
         rate: clamp(v.rate, 0.6, 1.4, d.rate),
         pitch: clamp(v.pitch, 0.6, 1.4, d.pitch),

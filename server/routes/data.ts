@@ -230,6 +230,54 @@ dataRoutes.post('/privacy/wipe', async (c) => {
   const b = (await c.req.json().catch(() => ({}))) as Record<string, unknown>;
   if (b.confirm !== 'EFFACER') return c.json({ error: 'Tapez EFFACER pour confirmer.' }, 400);
   const db = c.env.DB;
-  await db.batch(['messages', 'conversations', 'memories', 'scenarios', 'settings', 'avatar', 'sessions'].map((t) => db.prepare(`DELETE FROM ${t}`)));
+  await ensureSounds(db);
+  await db.batch(['messages', 'conversations', 'memories', 'scenarios', 'settings', 'avatar', 'sounds', 'sessions'].map((t) => db.prepare(`DELETE FROM ${t}`)));
+  return c.json({ ok: true });
+});
+
+/* ---------- Sons non verbaux importés (soupir, gémissement, rire…) ---------- */
+const SOUND_TAGS = ['soupir', 'rire', 'gloussement', 'halètement', 'gémissement', 'souffle'];
+const MAX_SOUND = 1_000_000;
+const SOUND_MIME = ['audio/mpeg', 'audio/mp3', 'audio/wav', 'audio/x-wav', 'audio/wave', 'audio/ogg', 'audio/webm', 'audio/mp4', 'audio/aac', 'audio/x-m4a'];
+
+// Table créée à la volée : aucune migration manuelle nécessaire.
+async function ensureSounds(db: D1Database) {
+  await db.prepare('CREATE TABLE IF NOT EXISTS sounds (id TEXT PRIMARY KEY, tag TEXT NOT NULL, name TEXT NOT NULL, mime TEXT NOT NULL, data BLOB NOT NULL, created_at INTEGER NOT NULL)').run();
+}
+
+dataRoutes.get('/sounds', async (c) => {
+  await ensureSounds(c.env.DB);
+  const { results } = await c.env.DB.prepare('SELECT id, tag, name, length(data) AS size FROM sounds ORDER BY tag, created_at').all();
+  return c.json(results ?? []);
+});
+
+dataRoutes.get('/sounds/:id', async (c) => {
+  await ensureSounds(c.env.DB);
+  const row = await c.env.DB.prepare('SELECT mime, data FROM sounds WHERE id = ?').bind(c.req.param('id')).first<{ mime: string; data: ArrayBuffer | number[] }>();
+  if (!row) return c.json({ error: 'Introuvable.' }, 404);
+  const bytes = row.data instanceof ArrayBuffer ? new Uint8Array(row.data) : new Uint8Array(row.data);
+  return new Response(bytes, { headers: { 'Content-Type': row.mime, 'Cache-Control': 'private, max-age=86400' } });
+});
+
+dataRoutes.post('/sounds', async (c) => {
+  await ensureSounds(c.env.DB);
+  const tag = c.req.query('tag') ?? '';
+  const name = (c.req.query('name') ?? 'son').slice(0, 80);
+  const mime = (c.req.header('Content-Type') ?? '').split(';')[0];
+  if (!SOUND_TAGS.includes(tag)) return c.json({ error: 'Type de son inconnu.' }, 400);
+  if (!SOUND_MIME.includes(mime)) return c.json({ error: 'Format audio accepté : MP3, WAV, OGG, WebM, M4A.' }, 415);
+  const buf = await c.req.arrayBuffer();
+  if (!buf.byteLength) return c.json({ error: 'Fichier vide.' }, 400);
+  if (buf.byteLength > MAX_SOUND) return c.json({ error: 'Fichier trop lourd (1 Mo maximum, quelques secondes suffisent).' }, 413);
+  const n = await c.env.DB.prepare('SELECT COUNT(*) AS n FROM sounds WHERE tag = ?').bind(tag).first<{ n: number }>();
+  if ((n?.n ?? 0) >= 5) return c.json({ error: '5 extraits maximum par son.' }, 400);
+  const id = newId();
+  await c.env.DB.prepare('INSERT INTO sounds (id, tag, name, mime, data, created_at) VALUES (?, ?, ?, ?, ?, ?)').bind(id, tag, name, mime, buf, now()).run();
+  return c.json({ id });
+});
+
+dataRoutes.delete('/sounds/:id', async (c) => {
+  await ensureSounds(c.env.DB);
+  await c.env.DB.prepare('DELETE FROM sounds WHERE id = ?').bind(c.req.param('id')).run();
   return c.json({ ok: true });
 });

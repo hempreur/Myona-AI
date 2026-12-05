@@ -25,6 +25,7 @@ export interface VoiceSettings {
   localModel: string;
   localVoice: string;
   localTagStyle: 'none' | 'fish' | 'bracket' | 'angle'; // syntaxe des sons non verbaux du modèle
+  vocalVolume: number;         // volume des sons non verbaux joués avec la voix du navigateur (0 = muets)
   voiceURI: string;            // voix du navigateur choisie ('' = auto)
   rate: number;                // 0.6 - 1.4
   pitch: number;               // 0.6 - 1.4
@@ -127,6 +128,7 @@ export const DEFAULT_SETTINGS: AllSettings = {
     localModel: '',
     localVoice: '',
     localTagStyle: 'bracket',
+    vocalVolume: 80,
     voiceURI: '',
     rate: 1.0,
     pitch: 1.05,
